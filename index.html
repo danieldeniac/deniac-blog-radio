@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#211f1e">
+<title>Deniac Blog Radio</title>
+<style>
+:root{color-scheme:dark;--bg:#211f1e;--line:#393330;--text:#fffaf4;--muted:#aaa097;--accent:#efa06a;--soft:#c08c69}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:transparent}
+body{padding:8px;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.radio{width:100%;max-width:430px;margin:0 auto;padding:18px;background:var(--bg);border:1px solid var(--line);border-radius:13px;box-shadow:0 8px 25px #0002}
+.top,.bottom{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.top{margin-bottom:17px}.brand{color:var(--accent);font-size:10px;font-weight:800;letter-spacing:2px}
+.status{display:flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid #655044;border-radius:20px;color:#c7b9ac;font-size:9px;letter-spacing:1px;white-space:nowrap}
+.dot{width:6px;height:6px;border-radius:50%;background:#9c8b7d}
+.status.live{color:var(--accent);border-color:var(--accent)}.status.live .dot{background:var(--accent);box-shadow:0 0 0 3px #efa06a26}
+.main{display:flex;align-items:center;gap:16px}.art{width:116px;height:116px;flex:0 0 116px;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:7px;background:#37312e;color:var(--accent);font-size:48px;box-shadow:0 5px 15px #0006}
+.art img{display:none;width:100%;height:100%;object-fit:cover}.art.has-image img{display:block}.art.has-image .fallback{display:none}
+.info{flex:1;min-width:0}.kicker{margin:0 0 8px;color:var(--soft);font-size:9px;letter-spacing:1.5px}
+.track{margin:0 0 7px;color:var(--text);font-family:Georgia,"Times New Roman",serif;font-size:19px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
+.artist{margin:0;color:#e4d9cf;font-size:13px;line-height:1.4}.album{margin:5px 0 0;color:#a99b90;font-size:11px;line-height:1.4}
+.bottom{margin-top:17px;padding-top:13px;border-top:1px solid #413a35}.time{color:var(--muted);font-size:10px;line-height:1.4}
+.links{display:flex;align-items:center;gap:12px}a,button{color:var(--accent);font:inherit;font-size:11px;text-decoration:none}a:hover,button:hover{color:#fff}
+button{padding:0;border:0;background:transparent;cursor:pointer}.credit{margin-top:10px;color:#81766e;font-size:9px;text-align:center}
+@media(max-width:360px){.radio{padding:14px}.art{width:90px;height:90px;flex-basis:90px}.track{font-size:16px}.main{gap:12px}}
+</style>
+</head>
+<body>
+<main class="radio" aria-label="Deniac Blog Radio">
+<header class="top"><span class="brand">DENIAC BLOG RADIO</span><span class="status" id="status"><i class="dot"></i><span id="statusText">CONECTANDO...</span></span></header>
+<section class="main" aria-live="polite" aria-atomic="true">
+<div class="art" id="art"><span class="fallback" aria-hidden="true">♫</span><img id="cover" alt="Capa do álbum"></div>
+<div class="info"><p class="kicker" id="kicker">((( SINTONIA MUSICAL )))</p><h1 class="track" id="track">Sintonizando...</h1><p class="artist" id="artist"></p><p class="album" id="album"></p></div>
+</section>
+<footer class="bottom"><span class="time" id="time">Conectando ao ListenBrainz...</span><span class="links"><button id="refresh" type="button">↻ Atualizar</button><a href="https://listenbrainz.org/user/deniac/" target="_blank" rel="noopener noreferrer">♫ ListenBrainz ↗</a></span></footer>
+<div class="credit">Uma janela para o que está tocando · via ListenBrainz</div>
+</main>
+<script>
+(() => {
+"use strict";
+const USER="deniac", API="https://api.listenbrainz.org/1/user/"+encodeURIComponent(USER), EVERY=20000;
+const $=id=>document.getElementById(id);
+const state={busy:false,key:"",last:null};
+function status(text,live){$("statusText").textContent=text;$("status").classList.toggle("live",!!live)}
+async function json(url,ms=6000){
+ const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
+ try{const r=await fetch(url,{cache:"no-store",headers:{Accept:"application/json"},signal:c.signal});if(!r.ok)throw Error("HTTP "+r.status);return await r.json()}
+ finally{clearTimeout(t)}
+}
+function first(data){const a=data&&data.payload&&data.payload.listens;return Array.isArray(a)&&a.length?a[0]:null}
+async function playing(){
+ try{const d=await json(API+"/playing-now?cb="+Date.now(),4000);const l=first(d);if(d.payload&&d.payload.playing_now===true&&l)return{listen:l,live:true}}
+ catch(e){console.info("Playing-now indisponível; usando histórico.",e)}
+ return null
+}
+async function history(){
+ const d=await json(API+"/listens?count=1&cb="+Date.now());const l=first(d);
+ if(!l||!l.track_metadata)throw Error("Nenhuma faixa encontrada no histórico");
+ return{listen:l,live:false}
+}
+function spotifyUrl(info){
+ const v=info.spotify_album_id||info.spotify_album_url||"";
+ if(typeof v!=="string")return "";
+ if(v.startsWith("spotify:album:"))return "https://open.spotify.com/album/"+v.split(":").pop();
+ if(/^[A-Za-z0-9]{22}$/.test(v))return "https://open.spotify.com/album/"+v;
+ if(/^https:\/\/open\.spotify\.com\/album\//i.test(v))return v.split("?")[0];
+ return ""
+}
+function archiveUrl(m){
+ const map=m.mbid_mapping||{},i=m.additional_info||{},id=map.caa_release_mbid||map.release_mbid||i.caa_release_mbid||i.release_mbid||i.lastfm_release_mbid;
+ return id?"https://coverartarchive.org/release/"+encodeURIComponent(id)+"/front-250":""
+}
+function testImage(url){return new Promise(resolve=>{const im=new Image(),t=setTimeout(()=>resolve(false),7000);im.onload=()=>{clearTimeout(t);resolve(true)};im.onerror=()=>{clearTimeout(t);resolve(false)};im.src=url})}
+async function coverFor(m,key){
+ const info=m.additional_info||{};let src="",album=spotifyUrl(info);
+ if(album){try{const d=await json("https://open.spotify.com/oembed?url="+encodeURIComponent(album),5000);if(d.thumbnail_url&&await testImage(d.thumbnail_url))src=d.thumbnail_url}catch(e){console.info("Spotify oEmbed indisponível",e)}}
+ if(!src){const u=archiveUrl(m);if(u&&await testImage(u))src=u}
+ if(state.key!==key)return;
+ const art=$("art"),img=$("cover");
+ if(src){img.onload=()=>art.classList.add("has-image");img.onerror=()=>art.classList.remove("has-image");img.src=src;if(img.complete&&img.naturalWidth)art.classList.add("has-image")}
+ else{art.classList.remove("has-image");img.removeAttribute("src")}
+}
+function ago(ts){
+ if(!ts)return "Reprodução ao vivo";
+ const n=Math.max(0,Math.floor(Date.now()/1000-ts));
+ if(n<60)return "Ouvida agora mesmo";if(n<3600)return "Ouvida há "+Math.floor(n/60)+" min";
+ if(n<86400)return "Ouvida há "+Math.floor(n/3600)+" h";return "Ouvida há "+Math.floor(n/86400)+" dias"
+}
+function render(r){
+ const l=r.listen,m=l.track_metadata||{},title=m.track_name||"Faixa desconhecida",artist=m.artist_name||"Artista não identificado",album=m.release_name||"",key=[title,artist,album].join("|");
+ $("track").textContent=title;$("artist").textContent=artist;$("album").textContent=album;
+ $("kicker").textContent=r.live?"((( TOCANDO AGORA )))":"((( ÚLTIMO SCROBBLE )))";
+ $("time").textContent=r.live?"● AO VIVO":ago(l.listened_at||l.inserted_at);
+ status(r.live?"AO VIVO":"ÚLTIMO SCROBBLE",r.live);
+ if(key!==state.key){state.key=key;coverFor(m,key)}state.last=r
+}
+async function refresh(){
+ if(state.busy)return;state.busy=true;$("refresh").disabled=true;
+ try{const r=await playing()||await history();render(r)}
+ catch(e){console.error("Deniac Blog Radio:",e);if(state.last){$("time").textContent="Sem atualização recente; tentando novamente."}
+ else{status("SEM CONEXÃO",false);$("kicker").textContent="((( SINAL INDISPONÍVEL )))";$("track").textContent="Não foi possível carregar a música.";$("artist").textContent="A próxima tentativa será automática.";$("album").textContent="";$("time").textContent="Verifique a conexão com ListenBrainz."}}
+ finally{state.busy=false;$("refresh").disabled=false}
+}
+$("refresh").addEventListener("click",refresh);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh()});
+refresh();setInterval(()=>{if(!document.hidden)refresh()},EVERY);
+})();
+</script>
+</body>
+</html>
