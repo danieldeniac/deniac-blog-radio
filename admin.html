@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#211f1e">
+<title>Conectar Spotify · Deniac Blog Radio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:#171615;color:#fffaf4;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}.panel{width:min(100%,420px);padding:26px;background:#211f1e;border:1px solid #393330;border-radius:14px;box-shadow:0 8px 30px #0005}.brand{margin:0 0 8px;color:#efa06a;font-size:11px;font-weight:800;letter-spacing:2px}.title{margin:0 0 10px;font:700 25px Georgia,serif}.desc{color:#c7b9ac;font-size:14px;line-height:1.5}label{display:block;margin:22px 0 7px;color:#c7b9ac;font-size:12px}input{width:100%;padding:13px;border:1px solid #655044;border-radius:8px;background:#171615;color:#fffaf4;font:inherit}button{width:100%;margin-top:14px;padding:13px;border:0;border-radius:8px;background:#efa06a;color:#211f1e;font-weight:800;cursor:pointer}button:disabled{opacity:.6;cursor:wait}.message{min-height:22px;margin:14px 0 0;color:#c7b9ac;font-size:13px;line-height:1.45}.success{color:#9fe0ad}.small{margin-top:18px;color:#81766e;font-size:11px;line-height:1.5}
+</style>
+</head>
+<body>
+<main class="panel">
+<p class="brand">DENIAC BLOG RADIO</p>
+<h1 class="title">Conectar ao Spotify</h1>
+<p class="desc">Esta é a área privada de configuração da rádio. Digite a senha de configuração cadastrada nas variáveis de ambiente da Vercel. Você será encaminhado ao Spotify para autorizar a leitura da faixa atual.</p>
+<form id="form">
+<label for="password">Senha de configuração</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required>
+<button id="submit" type="submit">Continuar para o Spotify</button>
+</form>
+<p id="message" class="message" role="status" aria-live="polite"></p>
+<p class="small">A senha é enviada somente ao servidor da Vercel por HTTPS. Ela não é armazenada nesta página nem enviada ao Spotify.</p>
+</main>
+<script>
+const params=new URLSearchParams(location.search);
+const message=document.getElementById("message");
+if(params.get("connected")==="1"){
+  message.textContent="Spotify conectado com sucesso. A rádio já pode consultar sua reprodução.";
+  message.classList.add("success");
+  document.getElementById("form").hidden=true;
+}
+document.getElementById("form").addEventListener("submit",async event=>{
+  event.preventDefault();
+  const button=document.getElementById("submit");
+  button.disabled=true;message.textContent="Preparando conexão segura...";
+  try{
+    const response=await fetch("/api/spotify/login",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({password:document.getElementById("password").value})
+    });
+    const data=await response.json();
+    if(!response.ok||!data.authorizeUrl)throw new Error(data.error==="invalid_setup_password"?"Senha incorreta.":"Não foi possível iniciar a conexão. Confira a configuração da Vercel.");
+    location.assign(data.authorizeUrl);
+  }catch(error){message.textContent=error.message;button.disabled=false;}
+});
+</script>
+</body>
+</html>
